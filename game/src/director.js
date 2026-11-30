@@ -461,7 +461,6 @@ export class Director {
         }
       }
       this.field.set(bx, base + 5, bz, SHARD);
-      this.field.set(bx, base + 2, bz, NOTHING);
       this.field.flush();
       this.run.topBuild = base + 5;
 
@@ -481,10 +480,17 @@ export class Director {
 
       const top = this.field.topAt(FIELD.hub, FIELD.hub, 30);
       this.walker.reset(FIELD.hub + 0.5, top + 1.02, FIELD.hub + 0.5, yaw);
+      // A mined opening through the lookout's near face, with the chips still in the air.
+      this.field.set(bx, base + 3, bz + 1, NOTHING);
+      this.field.set(bx + 1, base + 3, bz + 1, NOTHING);
+      this.field.set(bx, base + 3, bz, NOTHING);
+      this.field.flush();
+
       this.walker.pitch = 0.02;
       this.overlay.notice('ROCK +1', 'info', 3);
-      this.sparks.burst(bx, base + 2, bz, ROCK, 20, -1, 3.6);
-      this.sparks.update(0.06, -1);
+      this.sparks.burst(bx, base + 3, bz + 1, ROCK, 26, -1, 2.6);
+      this.sparks.burst(bx + 1, base + 3, bz + 1, ROCK, 18, -1, 2.6);
+      this.sparks.update(0.1, -1);
       this.findTarget();
       this.syncCamera(0);
       this.atmosphere.update(this.run.phase, 0, this.realTime, this.camera);
