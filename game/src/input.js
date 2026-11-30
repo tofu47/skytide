@@ -1,33 +1,25 @@
-// Keyboard, mouse and pointer lock. Movement keys are held; mining and placing are level-triggered
-// so they can repeat at a steady rate; slots and pause are one-shot events the game drains.
-import { HOTBAR } from './config.js';
+// Keyboard, mouse and pointer lock. Held keys drive movement; clicks are held so mining and
+// placing repeat at a steady rate; number keys and Escape are one-shot events the game drains.
+import { BELT } from './rules.js';
 
 export class Input {
   constructor(canvas, handlers = {}) {
     this.canvas = canvas;
     this.handlers = handlers;
-    this.keys = new Set();
+    this.held = new Set();
     this.lookX = 0;
     this.lookY = 0;
     this.left = false;
     this.right = false;
     this.mineEdge = false;
     this.placeEdge = false;
-    this.slots = [];
+    this.slotQueue = [];
     this.jumpQueued = false;
-    this.mouseX = 0;
-    this.mouseY = 0;
 
     window.addEventListener('keydown', (event) => this.onKeyDown(event));
-    window.addEventListener('keyup', (event) => this.keys.delete(event.code));
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.left = false;
-      this.right = false;
-    });
+    window.addEventListener('keyup', (event) => this.held.delete(event.code));
+    window.addEventListener('blur', () => this.releaseAll());
     document.addEventListener('mousemove', (event) => {
-      this.mouseX = event.clientX;
-      this.mouseY = event.clientY;
       if (document.pointerLockElement === this.canvas) {
         this.lookX += event.movementX;
         this.lookY += event.movementY;
@@ -53,40 +45,35 @@ export class Input {
       const locked = document.pointerLockElement === this.canvas;
       this.lookX = 0;
       this.lookY = 0;
-      if (!locked) {
-        this.left = false;
-        this.right = false;
-        this.keys.clear();
-      }
+      if (!locked) this.releaseAll();
       this.handlers.onLock?.(locked);
     });
     document.addEventListener('pointerlockerror', () => this.handlers.onLock?.(false));
   }
 
-  requestLock() {
-    const promise = this.canvas.requestPointerLock?.({ unadjustedMovement: false });
-    if (promise && typeof promise.catch === 'function') promise.catch(() => {});
-  }
-
-  get locked() {
-    return document.pointerLockElement === this.canvas;
-  }
-
   onKeyDown(event) {
     const code = event.code;
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) event.preventDefault();
-    if (this.keys.has(code)) return;
-    this.keys.add(code);
+    if (code === 'Space' || code.startsWith('Arrow')) event.preventDefault();
+    if (this.held.has(code)) return;
+    this.held.add(code);
     if (code.startsWith('Digit')) {
-      const n = Number(code.slice(5)) - 1;
-      if (n >= 0 && n < HOTBAR.length) this.slots.push(n);
+      const slot = Number(code.slice(5)) - 1;
+      if (slot >= 0 && slot < BELT.length) this.slotQueue.push(slot);
     }
     if (code === 'Escape') this.handlers.onEscape?.();
     if (code === 'KeyM') this.handlers.onMute?.();
     if (code === 'Space') this.jumpQueued = true;
   }
 
-  /** Drain accumulated look deltas for this frame. */
+  requestLock() {
+    const request = this.canvas.requestPointerLock?.({ unadjustedMovement: false });
+    if (request && typeof request.catch === 'function') request.catch(() => {});
+  }
+
+  get locked() {
+    return document.pointerLockElement === this.canvas;
+  }
+
   takeLook() {
     const look = { x: this.lookX, y: this.lookY };
     this.lookX = 0;
@@ -95,7 +82,7 @@ export class Input {
   }
 
   takeSlot() {
-    return this.slots.length > 0 ? this.slots.shift() : -1;
+    return this.slotQueue.length > 0 ? this.slotQueue.shift() : -1;
   }
 
   takeJump() {
@@ -104,34 +91,41 @@ export class Input {
     return jump;
   }
 
-  /** Edge-triggered triggers, drained each frame; held buttons are read separately. */
   takeMineEdge() {
-    const mine = this.mineEdge;
+    const edge = this.mineEdge;
     this.mineEdge = false;
-    return mine;
+    return edge;
   }
 
   takePlaceEdge() {
-    const place = this.placeEdge;
+    const edge = this.placeEdge;
     this.placeEdge = false;
-    return place;
+    return edge;
   }
 
   move() {
-    const forward = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-    const strafe = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const forward =
+      (this.held.has('KeyW') || this.held.has('ArrowUp') ? 1 : 0) -
+      (this.held.has('KeyS') || this.held.has('ArrowDown') ? 1 : 0);
+    const strafe =
+      (this.held.has('KeyD') || this.held.has('ArrowRight') ? 1 : 0) -
+      (this.held.has('KeyA') || this.held.has('ArrowLeft') ? 1 : 0);
     return { forward, strafe };
   }
 
-  clear() {
-    this.keys.clear();
-    this.lookX = 0;
-    this.lookY = 0;
+  releaseAll() {
+    this.held.clear();
     this.left = false;
     this.right = false;
+  }
+
+  clear() {
+    this.releaseAll();
+    this.lookX = 0;
+    this.lookY = 0;
     this.mineEdge = false;
     this.placeEdge = false;
-    this.slots.length = 0;
+    this.slotQueue.length = 0;
     this.jumpQueued = false;
   }
 }

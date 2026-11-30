@@ -1,12 +1,11 @@
-// SKYTIDE's hand-in for make.fun's Make Minecraft bounty (Node 22, standard library only).
-// Copies the static game/ tree and the screenshots/ beside this file into /output, then writes
-// /output/dossier.json with the kit's buildDossier. Deterministic: two runs over the same files
-// write the same bytes. Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
+// SKYTIDE's hand-in for make.fun's Make Minecraft bounty. Runs on Node 22 with the standard
+// library only: it replaces /output/game and /output/screenshots with fresh copies from this
+// repository, then writes /output/dossier.json with the kit's buildDossier. Two runs over the
+// same files produce the same bytes. Outside the grader MAKEFUN_OUTPUT_DIR stands in for /output:
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 //
-// The game itself is plain files under game/ (index.html, src/*.js, vendor/three.min.js); there
-// is no build step and no network request.
+// The game itself is plain static files under game/; there is no build step and no network use.
 
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,10 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError } from './vendor/makefun-game.ts';
 import type { DossierCaps } from './vendor/makefun-game.ts';
 
-const root = fileURLToPath(new URL('.', import.meta.url));
+const repoRoot = fileURLToPath(new URL('.', import.meta.url));
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-// The scorer's own limits, so a local run refuses what the gate would refuse.
+// The scorer's own limits, mirrored here so a local run refuses what the gate would refuse.
 const caps: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
@@ -26,17 +25,18 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-/** Replace output/<name> with a fresh copy of root/<name>; true when the source exists. */
+/** Replace outputDir/name with a clean copy of repoRoot/name. */
 function handOver(name: 'game' | 'screenshots'): boolean {
-  const source = join(root, name);
-  if (!existsSync(source)) return false;
-  const destination = join(outputDir, name);
-  rmSync(destination, { recursive: true, force: true });
-  cpSync(source, destination, { recursive: true });
+  const from = join(repoRoot, name);
+  if (!existsSync(from)) return false;
+  const to = join(outputDir, name);
+  rmSync(to, { recursive: true, force: true });
+  cpSync(from, to, { recursive: true });
   return true;
 }
 
 mkdirSync(outputDir, { recursive: true });
+
 if (!handOver('game')) {
   console.error('SKYTIDE: game/ is missing beside main.ts; nothing to hand in.');
   process.exit(1);

@@ -1,3 +1,6 @@
 out/
 .preview/
+.shots/
+.shoot.mjs
+.probe.mjs
 node_modules/

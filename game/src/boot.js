@@ -1,20 +1,20 @@
 // Boot: one WebGL canvas, a fixed-step loop, pointer lock, the menu buttons, and the ?shot=
-// staging the screenshots use. Everything is a file in game/ — three.js is vendored under
-// vendor/ as one minified build, and every texture and sound is generated at runtime.
-import { createBlockAtlas } from './textures.js';
-import { Game } from './game.js';
+// poses used for the screenshots. The game is plain files under game/; three.js is vendored as
+// one minified build and every texture and sound is generated at runtime.
+import { createAtlas } from './palette.js';
+import { Director } from './director.js';
 import { Input } from './input.js';
-import { Hud } from './hud.js';
-import { Synth } from './audio.js';
+import { Overlay } from './overlay.js';
+import { Synth } from './synth.js';
 
 THREE.ColorManagement.enabled = false;
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : 7351;
+const seedInput = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(seedInput) ? seedInput : 7351;
 
-const canvas = document.getElementById('scene');
+const canvas = document.getElementById('world');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -24,26 +24,33 @@ renderer.setClearColor(0x0a1020, 1);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 620);
 
-const atlas = createBlockAtlas(seed ^ 0x51f7);
-const hud = new Hud(atlas);
+const atlas = createAtlas(seed ^ 0x51f7);
+const overlay = new Overlay(atlas);
 const synth = new Synth();
+const shotMode = Boolean(shot);
 let wasLocked = false;
-let shotMode = Boolean(shot);
 
-const game = new Game({
+const game = new Director({
   scene,
   camera,
   atlas,
   synth,
-  hud,
+  overlay,
   seed,
   onEnd: () => {
     if (document.pointerLockElement) document.exitPointerLock();
   },
 });
-
-// A handle for the browser console: inspect the run, or pose the screenshots by hand.
 window.__skytide = game;
+
+try {
+  if (window.localStorage.getItem('skytide-muted') === '1') {
+    synth.setMuted(true);
+    overlay.setMuted(true);
+  }
+} catch {
+  // No storage: sound starts on.
+}
 
 const input = new Input(canvas, {
   onEscape: () => {
@@ -70,31 +77,23 @@ const input = new Input(canvas, {
 
 function toggleMute() {
   synth.setMuted(!synth.muted);
-  hud.setMuted(synth.muted);
+  overlay.setMuted(synth.muted);
   try {
     window.localStorage.setItem('skytide-muted', synth.muted ? '1' : '0');
   } catch {
-    // The mute still lasts the visit.
+    // The choice still lasts this visit.
   }
-}
-try {
-  if (window.localStorage.getItem('skytide-muted') === '1') {
-    synth.setMuted(true);
-    hud.setMuted(true);
-  }
-} catch {
-  // No storage: sound on by default.
 }
 
 function startGame() {
   if (shotMode) return;
-  hud.rememberName();
-  synth.ensure();
+  overlay.rememberPilot();
+  synth.boot();
   synth.click();
   game.startRun();
   input.clear();
   input.requestLock();
-  hud.startHints();
+  overlay.beginHint();
 }
 
 function resumeGame() {
@@ -109,15 +108,15 @@ function toTitle() {
   game.toTitle();
 }
 
-document.getElementById('play').addEventListener('click', startGame);
-document.getElementById('resume').addEventListener('click', resumeGame);
-document.getElementById('pause-restart').addEventListener('click', startGame);
-document.getElementById('pause-title').addEventListener('click', toTitle);
-document.getElementById('over-restart').addEventListener('click', startGame);
-document.getElementById('over-title').addEventListener('click', toTitle);
-document.getElementById('win-restart').addEventListener('click', startGame);
-document.getElementById('win-title').addEventListener('click', toTitle);
-document.getElementById('mute').addEventListener('click', (event) => {
+document.getElementById('startButton').addEventListener('click', startGame);
+document.getElementById('resumeButton').addEventListener('click', resumeGame);
+document.getElementById('pauseRestart').addEventListener('click', startGame);
+document.getElementById('pauseTitle').addEventListener('click', toTitle);
+document.getElementById('retryButton').addEventListener('click', startGame);
+document.getElementById('overTitle').addEventListener('click', toTitle);
+document.getElementById('winRestart').addEventListener('click', startGame);
+document.getElementById('winTitle').addEventListener('click', toTitle);
+document.getElementById('soundToggle').addEventListener('click', (event) => {
   event.stopPropagation();
   toggleMute();
 });
@@ -138,17 +137,16 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-// ---- screenshot staging: pose a real scene, paint it, and wait for the capture ----
 if (shotMode) {
-  hud.showScreen(null);
+  overlay.showScreen(null);
   game.prepareShot(shot);
-  if (shot === 'title') hud.stageTitle();
-  hud.update(game, 0);
-  hud.update(game, 0);
+  overlay.update(game, 0);
+  overlay.update(game, 0);
   let painted = 0;
   const paint = () => {
     renderer.render(scene, camera);
-    if (++painted >= 3) {
+    painted += 1;
+    if (painted >= 3) {
       window.__shotReady = true;
       return;
     }
@@ -156,24 +154,23 @@ if (shotMode) {
   };
   requestAnimationFrame(paint);
 } else {
-  let last = performance.now();
-  let accumulator = 0;
+  let previous = performance.now();
+  let backlog = 0;
   const STEP = 1 / 60;
-
-  function frame(now) {
+  const frame = (now) => {
     requestAnimationFrame(frame);
-    const dt = Math.min((now - last) / 1000, 0.12);
-    last = now;
-    accumulator += dt;
+    const elapsed = Math.min((now - previous) / 1000, 0.12);
+    previous = now;
+    backlog += elapsed;
     let steps = 0;
-    while (accumulator >= STEP && steps < 5) {
+    while (backlog >= STEP && steps < 5) {
       game.update(STEP, input);
-      accumulator -= STEP;
+      backlog -= STEP;
       steps += 1;
     }
-    if (accumulator > 0.3) accumulator = 0;
+    if (backlog > 0.3) backlog = 0;
     renderer.render(scene, camera);
-    hud.update(game, dt);
-  }
+    overlay.update(game, elapsed);
+  };
   requestAnimationFrame(frame);
 }

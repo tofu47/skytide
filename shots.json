@@ -1,6 +1,6 @@
 [
-  { "name": "1-title.jpg", "query": "?shot=title&seed=7351", "note": "Cover: the title screen over the live island and its floating isles." },
-  { "name": "2-mining.jpg", "query": "?shot=day&seed=7351", "note": "Daytide: a stone-and-wood lookout, a mined block's chips, Skycrystal ore overhead, HUD and flip countdown." },
-  { "name": "3-flip.jpg", "query": "?shot=flip&seed=7351", "note": "DUSKFALL: the world has rolled over and gravity is pulling the player up toward an ore-lit isle." },
+  { "name": "1-title.jpg", "query": "?shot=title&seed=7351", "note": "Cover: the title over the live island and the floating isles the tide lifts you toward." },
+  { "name": "2-mining.jpg", "query": "?shot=day&seed=7351", "note": "Daytide: a built lookout with a knocked-out block and chips, Skycrystal ore overhead, HUD and flip countdown." },
+  { "name": "3-flip.jpg", "query": "?shot=flip&seed=7351", "note": "Mid-flip: the world rolled over, gravity pulling the player up toward an ore-lit isle underside." },
   { "name": "4-isles.jpg", "query": "?shot=sky&seed=7351", "note": "Nighttide: beneath a sky isle, its underside seamed with Skycrystal and a built jetty, 7 of 12 crystals." }
 ]
