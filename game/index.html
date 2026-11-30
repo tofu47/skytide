@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SKYTIDE — a voxel sandbox where the sky has tides</title>
+<style>
+  :root {
+    --ink: #f3f0ff;
+    --dim: #a9a3c8;
+    --cyan: #6df2ff;
+    --violet: #9b7bff;
+    --gold: #ffd36b;
+    --rose: #ff5f7e;
+    --orange: #ff9d62;
+    --panel: rgba(9, 11, 25, 0.78);
+    --line: rgba(140, 220, 255, 0.28);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070f; color: var(--ink); }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, "Trebuchet MS", sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .hidden { display: none !important; }
+
+  /* ---------- atmosphere over the 3D frame ---------- */
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 45%, transparent 48%, rgba(3, 4, 12, 0.42) 100%);
+    z-index: 2;
+  }
+  #damage {
+    position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 35%, rgba(255, 40, 70, 0.55) 100%);
+  }
+  #damage.hit { animation: hurt 0.7s ease-out; }
+  @keyframes hurt { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  .hud-top {
+    position: absolute; top: 18px; left: 22px; right: 22px;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 16px;
+  }
+  .hud-left { display: flex; flex-direction: column; gap: 8px; }
+  #hearts { font-size: 27px; line-height: 1; letter-spacing: 3px; display: flex; gap: 3px; }
+  .heart { color: var(--rose); text-shadow: 0 0 12px rgba(255, 70, 110, 0.8), 0 2px 0 #7a1430; }
+  .heart.lost { color: rgba(255, 255, 255, 0.14); text-shadow: none; }
+  #name-tag {
+    font-size: 11px; letter-spacing: 2.4px; text-transform: uppercase; color: rgba(220, 232, 255, 0.62);
+    text-shadow: 0 1px 3px #000;
+  }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .chip {
+    display: flex; align-items: baseline; gap: 7px; padding: 5px 10px 6px;
+    background: rgba(8, 12, 26, 0.62); border: 1px solid rgba(130, 205, 255, 0.22);
+    border-radius: 4px; backdrop-filter: blur(4px);
+  }
+  .chip .k { font-size: 9px; letter-spacing: 1.6px; color: var(--dim); text-transform: uppercase; }
+  .chip .v { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; }
+  #crystals { color: var(--cyan); text-shadow: 0 0 12px rgba(80, 235, 255, 0.55); }
+  #score { color: var(--gold); }
+  #height { color: #cfe9ff; }
+
+  .dial-wrap {
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    padding: 8px 16px 10px; min-width: 168px;
+    background: linear-gradient(180deg, rgba(10, 14, 32, 0.78), rgba(9, 10, 24, 0.55));
+    border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(6px);
+  }
+  #dial { width: 78px; height: 78px; filter: drop-shadow(0 0 8px rgba(90, 210, 255, 0.25)); }
+  #timer-label { font-size: 9px; letter-spacing: 2.6px; color: var(--dim); margin-top: 1px; }
+  #timer {
+    font-size: 26px; font-weight: 800; letter-spacing: 2px; font-variant-numeric: tabular-nums;
+    color: #fff5cf; text-shadow: 0 0 16px rgba(255, 205, 90, 0.45); line-height: 1.05;
+  }
+  #timer.soon { color: var(--orange); animation: pulse 1s infinite; text-shadow: 0 0 18px rgba(255, 110, 60, 0.8); }
+  #timer.night { color: #c3d6ff; text-shadow: 0 0 18px rgba(120, 150, 255, 0.7); }
+  @keyframes pulse { 50% { opacity: 0.55; } }
+  #phase { font-size: 9px; letter-spacing: 2.4px; color: var(--cyan); margin-top: 3px; text-transform: uppercase; }
+  .hud-right { display: flex; justify-content: flex-end; }
+  #mute {
+    pointer-events: auto; cursor: pointer; font: inherit; font-size: 10px; letter-spacing: 1.8px;
+    color: var(--ink); background: rgba(8, 12, 26, 0.65); border: 1px solid var(--line);
+    border-radius: 4px; padding: 7px 10px;
+  }
+  #mute:hover { border-color: var(--cyan); color: var(--cyan); }
+  #mute.off { color: var(--dim); }
+
+  #warning {
+    position: absolute; top: 128px; left: 50%; transform: translateX(-50%);
+    text-align: center; padding: 10px 26px 12px;
+    background: rgba(40, 12, 16, 0.55); border-top: 1px solid rgba(255, 150, 90, 0.7);
+    border-bottom: 1px solid rgba(255, 150, 90, 0.35);
+    animation: warningGlow 1.4s ease-in-out infinite;
+  }
+  #warning .big {
+    font-size: 30px; font-weight: 900; letter-spacing: 9px; color: #ffd0a1;
+    text-shadow: 0 0 22px rgba(255, 120, 60, 0.85), 0 2px 0 #6b2410;
+  }
+  #warning-sub { font-size: 10px; letter-spacing: 2.4px; color: #ffb58c; margin-top: 4px; }
+  @keyframes warningGlow { 50% { box-shadow: 0 0 45px rgba(255, 100, 40, 0.35); } }
+
+  #toast {
+    position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%) scale(0.95);
+    font-size: 20px; font-weight: 800; letter-spacing: 2.4px; white-space: nowrap;
+    opacity: 0; transition: opacity 0.22s, transform 0.22s; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #toast.info { color: #dcecff; }
+  #toast.crystal { color: var(--cyan); text-shadow: 0 0 22px rgba(80, 240, 255, 0.8), 0 2px 10px #000; }
+  #toast.high { color: var(--gold); text-shadow: 0 0 20px rgba(255, 200, 80, 0.7), 0 2px 10px #000; }
+  #toast.warn { color: #ffb07c; }
+  #toast.flip { color: #d6c2ff; font-size: 26px; text-shadow: 0 0 28px rgba(150, 110, 255, 0.9), 0 2px 12px #000; }
+  #toast.sunrise { color: #ffe9b8; text-shadow: 0 0 26px rgba(255, 210, 120, 0.8), 0 2px 12px #000; }
+
+  #crosshair {
+    position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%);
+    opacity: 0.9;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+  }
+  #crosshair::before { left: 10px; top: 3px; width: 2px; height: 16px; }
+  #crosshair::after { top: 10px; left: 3px; height: 2px; width: 16px; }
+  #crosshair span { position: absolute; inset: 8px; border: 1px solid rgba(255,255,255,0.5); border-radius: 50%; }
+
+  #hotbar { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 7px; }
+  .slot {
+    position: relative; width: 58px; height: 58px; border-radius: 5px;
+    background: linear-gradient(180deg, rgba(18, 22, 42, 0.9), rgba(8, 10, 22, 0.85));
+    border: 1px solid rgba(140, 190, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 16px rgba(0, 0, 0, 0.35);
+    transition: border-color 0.12s, transform 0.12s;
+  }
+  .slot canvas { position: absolute; left: 7px; top: 7px; width: 44px; height: 44px; image-rendering: pixelated; }
+  .slot .key {
+    position: absolute; left: 4px; top: 2px; font-size: 9px; color: rgba(220, 235, 255, 0.55);
+    font-weight: 700; text-shadow: 0 1px 2px #000;
+  }
+  .slot .count {
+    position: absolute; right: 4px; bottom: 2px; font-size: 12px; font-weight: 800; color: #f4f1e6;
+    text-shadow: 0 1px 3px #000, 0 0 6px rgba(0,0,0,0.8); font-variant-numeric: tabular-nums;
+  }
+  .slot.active { border-color: var(--gold); transform: translateY(-3px); box-shadow: 0 0 18px rgba(255, 205, 100, 0.35), inset 0 0 12px rgba(255, 205, 100, 0.12); }
+  .slot.empty canvas { opacity: 0.32; filter: grayscale(0.6); }
+  .slot.empty .count { color: rgba(255, 255, 255, 0.28); }
+
+  #hint {
+    position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; letter-spacing: 2px; color: rgba(226, 235, 255, 0.68);
+    background: rgba(6, 9, 20, 0.5); padding: 6px 12px; border-radius: 3px;
+    white-space: nowrap; transition: opacity 0.6s;
+  }
+  #hint.faded { opacity: 0; }
+  #hud.night .chip { border-color: rgba(150, 130, 255, 0.35); }
+  #hud.night #phase { color: #c4b4ff; }
+
+  /* ---------- screens ---------- */
+  .screen {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px;
+    background: radial-gradient(ellipse at 50% 40%, rgba(8, 10, 26, 0.42), rgba(3, 4, 12, 0.9) 78%);
+    backdrop-filter: blur(3px);
+    animation: screenIn 0.35s ease-out;
+  }
+  @keyframes screenIn { from { opacity: 0; } to { opacity: 1; } }
+  #title { background: radial-gradient(ellipse at 50% 42%, rgba(8, 12, 30, 0.2), rgba(3, 4, 12, 0.82) 82%); }
+  .brand {
+    font-size: clamp(62px, 11vw, 138px); font-weight: 900; letter-spacing: 0.1em; line-height: 0.82;
+    margin: 0 0 8px; text-align: center;
+    background: linear-gradient(180deg, #f7fdff 8%, #8ff4ff 45%, #7a7dff 78%, #b388ff 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 34px rgba(90, 210, 255, 0.35)) drop-shadow(0 5px 0 rgba(20, 24, 60, 0.9));
+  }
+  .brand-meta {
+    display: flex; align-items: center; gap: 14px; margin-bottom: 10px;
+    font-size: 10px; letter-spacing: 4px; color: #9fd8ea; text-transform: uppercase;
+  }
+  .brand-meta .line { width: 46px; height: 1px; background: linear-gradient(90deg, transparent, #6df2ff); }
+  .brand-meta .line.r { background: linear-gradient(90deg, #9b7bff, transparent); }
+  .tagline { font-size: clamp(13px, 1.5vw, 17px); letter-spacing: 2.6px; color: #dfe9ff; margin: 0 0 4px; text-transform: uppercase; }
+  .twist {
+    font-size: 12px; letter-spacing: 1.7px; color: #ffc89a; margin: 2px 0 18px; text-align: center;
+    text-shadow: 0 0 18px rgba(255, 130, 60, 0.35);
+  }
+  .twist b { color: #ff9d62; }
+
+  .name-row {
+    display: flex; align-items: center; gap: 10px; margin: 0 0 16px;
+    font-size: 10px; letter-spacing: 2.6px; color: var(--dim);
+  }
+  #player-name {
+    width: 190px; padding: 9px 12px; font: inherit; font-size: 14px; letter-spacing: 1.4px;
+    color: var(--ink); background: rgba(10, 14, 30, 0.75); border: 1px solid var(--line);
+    border-radius: 4px; outline: none; text-align: center;
+  }
+  #player-name:focus { border-color: var(--cyan); box-shadow: 0 0 18px rgba(80, 230, 255, 0.2); }
+
+  .controls {
+    display: grid; grid-template-columns: repeat(2, minmax(200px, 1fr)); gap: 3px 26px;
+    padding: 14px 20px; margin-bottom: 20px; max-width: 640px;
+    background: var(--panel); border: 1px solid rgba(130, 190, 255, 0.18); border-radius: 6px;
+    font-size: 11px; letter-spacing: 1.2px; color: #c9d3ee;
+  }
+  .controls .row { display: flex; justify-content: space-between; gap: 14px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.045); }
+  .controls .row span:last-child { color: #f4f7ff; }
+  kbd {
+    display: inline-block; min-width: 17px; padding: 1px 5px; margin-left: 3px; text-align: center;
+    font: inherit; font-size: 10px; font-weight: 700; color: #dff6ff;
+    background: rgba(35, 52, 80, 0.7); border: 1px solid rgba(130, 200, 255, 0.35);
+    border-bottom-width: 2px; border-radius: 3px;
+  }
+  .btn {
+    pointer-events: auto; cursor: pointer; font: inherit; font-weight: 800;
+    font-size: 15px; letter-spacing: 4px; text-transform: uppercase;
+    color: #031018; background: linear-gradient(180deg, #a8f7ff, #56d8f5);
+    border: 1px solid #d7feff; border-radius: 4px; padding: 15px 44px;
+    box-shadow: 0 0 30px rgba(80, 225, 255, 0.35), inset 0 -3px 0 rgba(0, 70, 100, 0.3);
+    transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 0 44px rgba(80, 225, 255, 0.55), inset 0 -3px 0 rgba(0, 70, 100, 0.3); filter: brightness(1.06); }
+  .btn:active { transform: translateY(1px); }
+  .btn.secondary {
+    color: #dfe9ff; background: rgba(14, 18, 38, 0.85); border-color: rgba(140, 200, 255, 0.35);
+    box-shadow: none; font-size: 12px; padding: 11px 24px; letter-spacing: 2.6px;
+  }
+  .btn.small { font-size: 11px; padding: 9px 18px; letter-spacing: 2px; }
+  .fine { font-size: 9px; letter-spacing: 1.8px; color: rgba(200, 212, 240, 0.42); margin-top: 16px; text-align: center; }
+  #best { font-size: 10px; letter-spacing: 3px; color: var(--gold); margin-top: 10px; text-shadow: 0 0 14px rgba(255, 200, 80, 0.3); }
+
+  .panel {
+    width: min(520px, 92vw); padding: 30px 34px 28px; text-align: center;
+    background: linear-gradient(180deg, rgba(15, 20, 42, 0.94), rgba(7, 9, 22, 0.96));
+    border: 1px solid rgba(130, 200, 255, 0.24); border-radius: 8px;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .panel h1 { margin: 0 0 6px; font-size: 40px; letter-spacing: 8px; font-weight: 900; }
+  .panel h1.rose { color: #ff9aab; text-shadow: 0 0 26px rgba(255, 60, 100, 0.35); }
+  .panel h1.gold { color: #ffe1a0; text-shadow: 0 0 30px rgba(255, 200, 90, 0.45); }
+  .panel .sub { font-size: 10px; letter-spacing: 3px; color: var(--dim); text-transform: uppercase; margin-bottom: 18px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 22px; }
+  .stat { padding: 12px 6px; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 4px; }
+  .stat .k { font-size: 8px; letter-spacing: 1.8px; color: var(--dim); text-transform: uppercase; }
+  .stat .v { font-size: 22px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; color: #ecf6ff; }
+  .stat .v.cyan { color: var(--cyan); }
+  .stat .v.gold { color: var(--gold); }
+  .row-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .panel p.note { font-size: 10px; letter-spacing: 1.5px; color: rgba(205, 215, 240, 0.5); margin: 16px 0 0; line-height: 1.6; }
+  .pause-keys { display: flex; gap: 16px; justify-content: center; font-size: 10px; letter-spacing: 1.6px; color: var(--dim); margin: 4px 0 20px; }
+  #over-name { color: #d8c8ff; }
+
+  .win-ray {
+    position: absolute; inset: 0; pointer-events: none;
+    background: conic-gradient(from 180deg at 50% 45%, transparent 0deg, rgba(120, 240, 255, 0.05) 18deg, transparent 36deg, transparent 120deg, rgba(160, 120, 255, 0.06) 150deg, transparent 180deg);
+    animation: spin 24s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (max-width: 760px) {
+    .controls { grid-template-columns: 1fr; }
+    .hud-top { left: 10px; right: 10px; gap: 6px; }
+    .dial-wrap { min-width: 120px; padding: 6px 8px; }
+    #dial { width: 58px; height: 58px; }
+    .brand-meta { display: none; }
+    .chip .v { font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="SKYTIDE: mine Skycrystal from floating isles; every three minutes gravity flips and you fall up"></canvas>
+<div id="vignette"></div>
+<div id="damage"></div>
+
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="hud-left">
+      <div id="hearts"></div>
+      <div id="name-tag">SKYFARER</div>
+      <div class="stats">
+        <div class="chip"><span class="k">Skycrystal</span><span class="v" id="crystals">0 / 12</span></div>
+        <div class="chip"><span class="k">Score</span><span class="v" id="score">0</span></div>
+        <div class="chip"><span class="k">Altitude</span><span class="v" id="height">0 m</span></div>
+      </div>
+    </div>
+    <div class="dial-wrap">
+      <canvas id="dial" width="96" height="96"></canvas>
+      <div id="timer-label">FLIP IN</div>
+      <div id="timer">2:30</div>
+      <div id="phase">DAYTIDE</div>
+    </div>
+    <div class="hud-right"><button id="mute" type="button">SOUND ON</button></div>
+  </div>
+  <div id="warning" class="hidden">
+    <div class="big">DUSKFALL</div>
+    <div id="warning-sub">GRAVITY FLIPS IN 20s — BUILD HIGH</div>
+  </div>
+  <div id="toast"></div>
+  <div id="crosshair"><span></span></div>
+  <div id="hotbar"></div>
+  <div id="hint">WASD move · SPACE jump · LMB mine · RMB place · 1–6 blocks · ESC pause</div>
+</div>
+
+<div id="title" class="screen">
+  <div class="brand-meta"><span class="line"></span>AN ORIGINAL VOXEL SANDBOX<span class="line r"></span></div>
+  <h1 class="brand">SKYTIDE</h1>
+  <p class="tagline">The sky has tides</p>
+  <p class="twist">EVERY <b>3:00</b> THE SUN SETS, THE SKY TURNS OVER AND GRAVITY FLIPS.<br>BUILD HIGH, THEN RIDE THE TIDE <b>UP</b> TO THE FLOATING ISLES.</p>
+  <div class="name-row"><label for="player-name">NAME</label><input id="player-name" maxlength="16" spellcheck="false" value="Skyfarer" aria-label="Your name"></div>
+  <div class="controls">
+    <div class="row"><span>Move</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
+    <div class="row"><span>Look</span><span>MOUSE</span></div>
+    <div class="row"><span>Jump / leap</span><span><kbd>SPACE</kbd></span></div>
+    <div class="row"><span>Mine block</span><span>LEFT CLICK</span></div>
+    <div class="row"><span>Place block</span><span>RIGHT CLICK</span></div>
+    <div class="row"><span>Choose block</span><span><kbd>1</kbd>–<kbd>6</kbd></span></div>
+    <div class="row"><span>Pause</span><span><kbd>ESC</kbd></span></div>
+    <div class="row"><span>Mute</span><span><kbd>M</kbd></span></div>
+  </div>
+  <button id="play" class="btn" type="button">CLICK TO PLAY</button>
+  <div id="best">NO RUNS YET</div>
+  <p class="fine">FALL INTO THE SEA OR ABOVE THE SKY AND YOU LOSE A HEART · 3 HEARTS · 12 CRYSTALS TO WIN</p>
+</div>
+
+<div id="pause" class="screen hidden">
+  <div class="panel">
+    <h1>THE TIDE HOLDS</h1>
+    <div class="sub">Paused</div>
+    <div class="pause-keys"><span>WASD move</span><span>LMB mine</span><span>RMB place</span><span>ESC resume</span></div>
+    <div class="row-btns">
+      <button id="resume" class="btn" type="button">RESUME</button>
+      <button id="pause-restart" class="btn secondary" type="button">RESTART</button>
+      <button id="pause-title" class="btn secondary" type="button">TITLE</button>
+    </div>
+    <p class="note">The flip comes at 2:30 and lasts 30 seconds. Mine Skycrystal from the isles, and place your highest block before sunset.</p>
+  </div>
+</div>
+
+<div id="over" class="screen hidden">
+  <div class="panel">
+    <h1 class="rose">TAKEN BY THE TIDE</h1>
+    <div class="sub">The run ends · <span id="over-name">Skyfarer</span></div>
+    <div class="stat-grid">
+      <div class="stat"><div class="k">Score</div><div class="v gold" id="over-score">0</div></div>
+      <div class="stat"><div class="k">Skycrystal</div><div class="v cyan" id="over-crystals">0 / 12</div></div>
+      <div class="stat"><div class="k">Highest build</div><div class="v" id="over-height">0 m</div></div>
+    </div>
+    <div class="row-btns">
+      <button id="over-restart" class="btn" type="button">TRY AGAIN</button>
+      <button id="over-title" class="btn secondary" type="button">TITLE</button>
+    </div>
+    <p class="note">Twelve Skycrystal makes you SKYMASTER. The isles hold more than enough — the trick is getting home with them.</p>
+  </div>
+</div>
+
+<div id="win" class="screen hidden">
+  <div class="win-ray"></div>
+  <div class="panel">
+    <h1 class="gold">SKYMASTER</h1>
+    <div class="sub">Twelve Skycrystal · the tide answers to you</div>
+    <div class="stat-grid">
+      <div class="stat"><div class="k">Score</div><div class="v gold" id="win-score">0</div></div>
+      <div class="stat"><div class="k">Skycrystal</div><div class="v cyan" id="win-crystals">12</div></div>
+      <div class="stat"><div class="k">Highest build</div><div class="v" id="win-height">0 m</div></div>
+    </div>
+    <div class="row-btns">
+      <button id="win-restart" class="btn" type="button">SAIL AGAIN</button>
+      <button id="win-title" class="btn secondary" type="button">TITLE</button>
+    </div>
+    <p class="note">Keep building on the far side of sunrise: every metre above your last is worth more.</p>
+  </div>
+</div>
+
+<script src="./vendor/three.min.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
